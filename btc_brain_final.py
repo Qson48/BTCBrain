@@ -1,17 +1,16 @@
-# BTCUSD BRAIN V15 - SINGLE FILE - FINAL
+# BTCUSD BRAIN V17 - All Pages Auto-Update
 import streamlit as st
+import streamlit.components.v1 as components
 import requests
 import pandas as pd
 from datetime import datetime, timezone, timedelta
 
 st.set_page_config(page_title="BTCUSD BRAIN", layout="wide", page_icon="🟡")
-st.markdown("<style>.stApp{background-color:#0B0E11} h1,h2,h3{color:#EAECEF!important} div[data-testid='stMetric']{background:#1E2329;border-radius:8px} section[data-testid='stSidebar']{background-color:#14181D!important}</style>", unsafe_allow_html=True)
+st.markdown("<style>.stApp{background-color:#0B0E11} h1,h2,h3{color:#EAECEF!important} section[data-testid='stSidebar']{background-color:#14181D!important} .block-container{padding-top:1rem;padding-left:0.5rem;padding-right:0.5rem}</style>", unsafe_allow_html=True)
 
 def get_json(url, headers=None):
-    try:
-        return requests.get(url, headers=headers, timeout=10).json()
-    except:
-        return None
+    try: return requests.get(url, headers=headers, timeout=10).json()
+    except: return None
 
 def get_server_time():
     try:
@@ -21,266 +20,184 @@ def get_server_time():
         return datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
 
 def get_btc(interval, limit=120):
-    url = f"https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval={interval}&limit={limit}"
-    data = get_json(url)
-    if not data:
-        return pd.DataFrame()
+    data = get_json(f"https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval={interval}&limit={limit}")
+    if not data: return pd.DataFrame()
     df = pd.DataFrame(data, columns=["time","open","high","low","close","volume","a","b","c","d","e","f"])
-    for col in ["open","high","low","close","volume"]:
-        df[col] = df[col].astype(float)
+    for col in ["open","high","low","close","volume"]: df[col] = df[col].astype(float)
     df["time"] = pd.to_datetime(df["time"], unit="ms")
-    return df.sort_values("time").drop_duplicates("time")
+    return df.sort_values("time")
 
 def detect(df):
-    engulf = "None"
-    sweep = "None"
-    fvg = "No fresh FVG"
+    engulf, sweep, fvg = "None", "None", "No fresh FVG"
     if len(df) >= 2:
         p, c = df.iloc[-2], df.iloc[-1]
-        if c["close"] > c["open"] and c["open"] < p["close"] and c["close"] > p["open"]:
-            engulf = "Bullish Engulfing"
-        if c["close"] < c["open"] and c["open"] > p["close"] and c["close"] < p["open"]:
-            engulf = "Bearish Engulfing"
+        if c["close"] > c["open"] and c["open"] < p["close"] and c["close"] > p["open"]: engulf = "Bullish Engulfing"
+        if c["close"] < c["open"] and c["open"] > p["close"] and c["close"] < p["open"]: engulf = "Bearish Engulfing"
     if len(df) >= 3:
         pl, ph = df.iloc[-2]["low"], df.iloc[-2]["high"]
         cl, ch, cc = df.iloc[-1]["low"], df.iloc[-1]["high"], df.iloc[-1]["close"]
-        if cl < pl and cc > pl:
-            sweep = "Stop Hunt Below Low - Liquidity Grabbed"
-        if ch > ph and cc < ph:
-            sweep = "Stop Hunt Above High - Liquidity Grabbed"
-    if len(df) >= 3:
-        if df.iloc[-1]["low"] > df.iloc[-2]["high"]:
-            fvg = "Bullish FVG - Gap Up"
-        if df.iloc[-1]["high"] < df.iloc[-2]["low"]:
-            fvg = "Bearish FVG - Gap Down"
+        if cl < pl and cc > pl: sweep = "Stop Hunt Below Low - Liquidity Grabbed"
+        if ch > ph and cc < ph: sweep = "Stop Hunt Above High - Liquidity Grabbed"
+        if df.iloc[-1]["low"] > df.iloc[-2]["high"]: fvg = "Bullish FVG - Gap Up"
+        if df.iloc[-1]["high"] < df.iloc[-2]["low"]: fvg = "Bearish FVG - Gap Down"
     return engulf, sweep, fvg
 
-# --- LOAD DATA ONCE ---
-live_time = get_server_time()
-ticker = get_json("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT")
-df_w = get_btc("1w", 50)
-df_d = get_btc("1d", 50)
-df_4h = get_btc("4h", 100)
-df_1h = get_btc("1h", 100)
-df_15m = get_btc("15m", 100)
-df_5m = get_btc("5m", 100)
+if "view" not in st.session_state:
+    st.session_state.view = "Chart"
 
-if df_d.empty or df_4h.empty:
-    st.warning("Binance busy. Press Refresh in sidebar.")
-    st.stop()
-
-price = float(ticker["lastPrice"]) if ticker else float(df_d.iloc[-1]["close"])
-change = float(ticker["priceChangePercent"]) if ticker else 0.0
-high24 = float(ticker["highPrice"]) if ticker else float(df_d.iloc[-1]["high"])
-low24 = float(ticker["lowPrice"]) if ticker else float(df_d.iloc[-1]["low"])
-
-# --- SIDEBAR ---
 with st.sidebar:
     st.markdown("## 🟡 BTCUSD BRAIN")
-    st.caption("BTCUSDT - Binance Data")
+    st.caption("TradingView Live + Your Brain")
     st.divider()
-    view = st.radio("MENU", ["Chart", "Structure", "Liquidity", "News & Calendar", "Overview"], index=0, label_visibility="collapsed")
+    views = ["Chart", "Structure", "Liquidity", "News & Calendar", "Overview"]
+    view = st.radio("MENU", views, index=views.index(st.session_state.view), label_visibility="collapsed")
+    st.session_state.view = view
     st.divider()
-    st.caption(f"Binance Time: {live_time}")
-    st.caption("No auto jump. Press Refresh when you want new data.")
+    st.caption("Auto-update: ON")
+    st.caption("Chart price: 15s")
+    st.caption("Structure/Liquidity/Overview: 60s")
     if st.button("Refresh Now", use_container_width=True):
         st.rerun()
 
-# --- CHART ---
+# ============ CHART ============
 if view == "Chart":
-    t1, t2 = st.columns(2)
-    with t1:
-        st.markdown(f"### BTC/USDT <span style='color:#F0B90B'>${price:,.2f}</span>", unsafe_allow_html=True)
-        st.caption(f"{change:+.2f}% 24h - Live {live_time}")
-    with t2:
-        st.markdown(f"<div style='text-align:right;color:#848E9C;font-size:13px;'>High ${high24:,.0f}<br>Low ${low24:,.0f}</div>", unsafe_allow_html=True)
+    @st.fragment(run_every=15)
+    def live_header():
+        t = get_json("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT")
+        if t:
+            st.markdown(f"### BTC/USDT <span style='color:#F0B90B'>${float(t['lastPrice']):,.2f}</span> <span style='font-size:14px;color:#848E9C'>{float(t['priceChangePercent']):+.2f}% 24h - {get_server_time()}</span>", unsafe_allow_html=True)
+    live_header()
 
-    tf = st.segmented_control("Timeframe", ["Weekly", "Daily", "4H", "1H", "15M", "5M"], default="4H")
-    tf_map = {"Weekly": df_w, "Daily": df_d, "4H": df_4h, "1H": df_1h, "15M": df_15m, "5M": df_5m}
-    chart_df = tf_map[tf].copy()
+    tf = st.segmented_control("Timeframe", ["Weekly","Daily","4H","1H","15M","5M"], default="4H")
+    tv_interval = {"Weekly":"W","Daily":"D","4H":"240","1H":"60","15M":"15","5M":"5"}[tf]
 
-    if chart_df.empty or len(chart_df) < 5:
-        st.warning("Loading chart data...")
-        st.stop()
+    @st.fragment(run_every=60)
+    def chart_analysis():
+        interval_map = {"Weekly":"1w","Daily":"1d","4H":"4h","1H":"1h","15M":"15m","5M":"5m"}
+        df = get_btc(interval_map[tf], 100)
+        if not df.empty:
+            engulf, sweep, fvg = detect(df)
+            st.caption(f"{tf} Analysis (auto 60s - {get_server_time()}): {engulf} - {sweep} - {fvg} - R ${df['high'].max():,.0f} / S ${df['low'].min():,.0f}")
+    chart_analysis()
 
-    fta_res = float(chart_df["high"].max())
-    fta_sup = float(chart_df["low"].min())
-    engulf, sweep, fvg = detect(chart_df)
-    st.caption(f"{tf} - {engulf} - {sweep} - {fvg} - R ${fta_res:,.0f} / S ${fta_sup:,.0f}")
+    tv_html = f"""
+    <div style="height:560px;width:100%"><div id="tv_chart" style="height:100%;width:100%"></div>
+    <script src="https://s3.tradingview.com/tv.js"></script>
+    <script>new TradingView.widget({{"autosize":true,"symbol":"BINANCE:BTCUSDT","interval":"{tv_interval}","timezone":"Africa/Dar_es_Salaam","theme":"dark","style":"1","locale":"en","backgroundColor":"#0B0E11","gridColor":"#1E2329","allow_symbol_change":true,"container_id":"tv_chart"}});</script></div>
+    """
+    components.html(tv_html, height=570)
+    st.caption("Chart: TradingView live websocket. Analysis above auto-updates every 60s.")
 
-    # Candlestick - ONLY line color, NO fillcolor, NO add_hline
-    try:
-        import plotly.graph_objects as go
-        x_vals = chart_df["time"].dt.strftime("%Y-%m-%d %H:%M")
-        fig = go.Figure(data=[go.Candlestick(
-            x=x_vals,
-            open=chart_df["open"],
-            high=chart_df["high"],
-            low=chart_df["low"],
-            close=chart_df["close"],
-            increasing_line_color="#0ECB81",
-            decreasing_line_color="#F6465D"
-        )])
-        fig.add_shape(type="line", x0=0, x1=1, xref="paper", y0=fta_res, y1=fta_res, line=dict(color="#F6465D", dash="dot"))
-        fig.add_shape(type="line", x0=0, x1=1, xref="paper", y0=fta_sup, y1=fta_sup, line=dict(color="#0ECB81", dash="dot"))
-        fig.update_layout(template="plotly_dark", height=480, margin=dict(l=0, r=0, t=10, b=0), xaxis_rangeslider_visible=False, paper_bgcolor="#0B0E11", plot_bgcolor="#0B0E11", showlegend=False)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-    except Exception as e:
-        st.caption(f"Candle fallback: {e}")
-        st.line_chart(chart_df.set_index("time")[["close"]], height=400)
-
-    st.caption("Candles: Binance Vision - Red dotted = Resistance - Green dotted = Support")
-
-# --- STRUCTURE ---
+# ============ STRUCTURE - AUTO 60s ============
 elif view == "Structure":
     st.markdown("## Structure")
-    w_eng, w_sweep, w_fvg = detect(df_w)
-    d_eng, d_sweep, d_fvg = detect(df_d)
-    h4_eng, h4_sweep, h4_fvg = detect(df_4h)
-    h1_eng, h1_sweep, h1_fvg = detect(df_1h)
+    @st.fragment(run_every=60)
+    def structure_live():
+        df_w, df_d, df_4h, df_1h = get_btc("1w",50), get_btc("1d",50), get_btc("4h",100), get_btc("1h",100)
+        if df_d.empty:
+            st.warning("Binance busy...")
+            return
+        st.caption(f"Auto-updated: {get_server_time()} - next in 60s - you stay on this page")
+        w_eng,w_sweep,w_fvg = detect(df_w); d_eng,d_sweep,d_fvg = detect(df_d)
+        h4_eng,h4_sweep,h4_fvg = detect(df_4h); h1_eng,h1_sweep,h1_fvg = detect(df_1h)
+        for label,dfx,eng,sw,fv in [("Weekly",df_w,w_eng,w_sweep,w_fvg),("Daily",df_d,d_eng,d_sweep,d_fvg),("4H - Confirmation",df_4h,h4_eng,h4_sweep,h4_fvg),("1H - Confirmation",df_1h,h1_eng,h1_sweep,h1_fvg)]:
+            st.markdown(f"### {label}")
+            st.write(f"Close ${dfx.iloc[-1]['close']:,.0f} - High ${dfx['high'].max():,.0f} - Low ${dfx['low'].min():,.0f}")
+            st.write(f"-> {sw} - {fv} - {eng}")
+        weekly_liq = "Grabbed" in w_sweep or "Grabbed" in d_sweep
+        conf_ok = "Stop Hunt" in h4_sweep or "Stop Hunt" in h1_sweep or "FVG" in h4_fvg or "FVG" in h1_fvg
+        bull_eng = "Bullish Engulfing" in h4_eng or "Bullish Engulfing" in h1_eng
+        bear_eng = "Bearish Engulfing" in h4_eng or "Bearish Engulfing" in h1_eng
+        st.divider(); st.markdown("### Decision")
+        if weekly_liq and conf_ok and bull_eng: st.success("BUY - Weekly grabbed liquidity. Confirmation has Stop Hunt + FVG. At FTA, Bullish Engulfing formed.")
+        elif weekly_liq and conf_ok and bear_eng: st.error("SELL - Weekly grabbed liquidity. Confirmation has Stop Hunt + FVG. At FTA, Bearish Engulfing formed.")
+        elif weekly_liq and conf_ok: st.warning("WAIT FOR ENGULFING - Weekly grabbed liquidity. Confirmation ready. No engulfing at FTA yet.")
+        elif weekly_liq: st.warning("WAIT FOR CONFIRMATION - Weekly grabbed liquidity, but no Stop Hunt / FVG on 4H/1H yet.")
+        else: st.info("NO SETUP - No liquidity grab on Weekly/Daily yet. Price inside range.")
+    structure_live()
 
-    for label, dfx, eng, sw, fv in [("Weekly", df_w, w_eng, w_sweep, w_fvg), ("Daily", df_d, d_eng, d_sweep, d_fvg), ("4H - Confirmation", df_4h, h4_eng, h4_sweep, h4_fvg), ("1H - Confirmation", df_1h, h1_eng, h1_sweep, h1_fvg)]:
-        st.markdown(f"### {label}")
-        st.write(f"Close ${dfx.iloc[-1]['close']:,.0f} - High ${dfx['high'].max():,.0f} - Low ${dfx['low'].min():,.0f}")
-        st.write(f"-> {sw} - {fv} - {eng}")
-
-    weekly_liq = "Grabbed" in w_sweep or "Grabbed" in d_sweep
-    conf_ok = "Stop Hunt" in h4_sweep or "Stop Hunt" in h1_sweep or "FVG" in h4_fvg or "FVG" in h1_fvg
-    bull_eng = "Bullish Engulfing" in h4_eng or "Bullish Engulfing" in h1_eng
-    bear_eng = "Bearish Engulfing" in h4_eng or "Bearish Engulfing" in h1_eng
-
-    st.divider()
-    st.markdown("### Decision")
-    if weekly_liq and conf_ok and bull_eng:
-        st.success(f"BUY - Weekly grabbed liquidity. Confirmation has {h4_sweep or h1_sweep} + {h4_fvg or h1_fvg}. At FTA, {h4_eng or h1_eng} formed.")
-    elif weekly_liq and conf_ok and bear_eng:
-        st.error(f"SELL - Weekly grabbed liquidity. Confirmation has {h4_sweep or h1_sweep} + {h4_fvg or h1_fvg}. At FTA, {h4_eng or h1_eng} formed.")
-    elif weekly_liq and conf_ok:
-        st.warning("WAIT FOR ENGULFING - Weekly grabbed liquidity. Confirmation has Stop Hunt / FVG. No engulfing at FTA yet.")
-    elif weekly_liq:
-        st.warning("WAIT FOR CONFIRMATION - Weekly grabbed liquidity, but no Stop Hunt / FVG on 4H/1H yet.")
-    else:
-        st.info("NO SETUP - No liquidity grab on Weekly/Daily yet. Price inside range.")
-
-# --- LIQUIDITY ---
+# ============ LIQUIDITY - AUTO 60s ============
 elif view == "Liquidity":
     st.markdown("## Liquidity")
-    sweeps = []
-    for i in range(2, len(df_4h)):
-        pl, ph = df_4h.iloc[i-1]["low"], df_4h.iloc[i-1]["high"]
-        cl, ch, cc = df_4h.iloc[i]["low"], df_4h.iloc[i]["high"], df_4h.iloc[i]["close"]
-        if cl < pl and cc > pl:
-            sweeps.append(("Sweep Low", str(df_4h.iloc[i]["time"].date()), cc))
-        if ch > ph and cc < ph:
-            sweeps.append(("Sweep High", str(df_4h.iloc[i]["time"].date()), cc))
-    st.write(f"Sweeps (4H): {len(sweeps)}")
-    for s in sweeps[-5:]:
-        st.write(f"- {s[0]} - {s[1]} - ${s[2]:,.0f}")
+    @st.fragment(run_every=60)
+    def liquidity_live():
+        df_4h = get_btc("4h",100)
+        if df_4h.empty:
+            st.warning("Binance busy..."); return
+        st.caption(f"Auto-updated: {get_server_time()} - next in 60s")
+        sweeps=[]
+        for i in range(2,len(df_4h)):
+            pl,ph=df_4h.iloc[i-1]["low"],df_4h.iloc[i-1]["high"]
+            cl,ch,cc=df_4h.iloc[i]["low"],df_4h.iloc[i]["high"],df_4h.iloc[i]["close"]
+            if cl<pl and cc>pl: sweeps.append(("Sweep Low",str(df_4h.iloc[i]["time"].date()),cc))
+            if ch>ph and cc<ph: sweeps.append(("Sweep High",str(df_4h.iloc[i]["time"].date()),cc))
+        st.write(f"Sweeps (4H): {len(sweeps)}")
+        for s in sweeps[-5:]: st.write(f"- {s[0]} - {s[1]} - ${s[2]:,.0f}")
+        engulf,sweep,fvg = detect(df_4h)
+        st.divider()
+        st.write(f"Latest 4H: {sweep} - {fvg} - {engulf}")
+    liquidity_live()
 
-# --- NEWS & CALENDAR ---
+# ============ NEWS ============
 elif view == "News & Calendar":
     st.markdown("## News & Calendar")
-    tab1, tab2 = st.tabs(["News", "Calendar"])
+    tab1,tab2=st.tabs(["News","Calendar"])
     with tab1:
         try:
-            data = requests.get("https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&pageNo=1&pageSize=6", headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()
-            arts = data["data"]["catalogs"][0]["articles"]
-            for a in arts[:5]:
-                if a.get("coverUrl"):
-                    st.image(a["coverUrl"], use_container_width=True)
+            data=requests.get("https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&pageNo=1&pageSize=6",headers={"User-Agent":"Mozilla/5.0"},timeout=10).json()
+            for a in data["data"]["catalogs"][0]["articles"][:5]:
+                if a.get("coverUrl"): st.image(a["coverUrl"],use_container_width=True)
                 st.markdown(f"**{a['title']}**")
-                st.link_button("Read on Binance ->", "https://www.binance.com/en/news", use_container_width=True)
+                st.link_button("Read on Binance ->","https://www.binance.com/en/news",use_container_width=True)
                 st.divider()
-        except:
-            st.write("News unavailable")
-        c1, c2 = st.columns(2)
-        with c1:
-            st.link_button("Investing.com BTC News", "https://www.investing.com/crypto/bitcoin/news", use_container_width=True)
-        with c2:
-            st.link_button("CoinDesk BTC News", "https://www.coindesk.com/tag/bitcoin", use_container_width=True)
+        except: st.write("News unavailable")
+        c1,c2=st.columns(2)
+        with c1: st.link_button("Investing.com BTC News","https://www.investing.com/crypto/bitcoin/news",use_container_width=True)
+        with c2: st.link_button("CoinDesk BTC News","https://www.coindesk.com/tag/bitcoin",use_container_width=True)
     with tab2:
-        st.markdown("### Economic Calendar")
-        today = datetime.now(timezone.utc).date()
-        ct1, ct2, ct3 = st.tabs(["Past", "Today", "Upcoming"])
-        with ct1:
-            st.write(f"- {(today - timedelta(days=3)).strftime('%b %d')} - US CPI - Past")
-            st.write(f"- {(today - timedelta(days=2)).strftime('%b %d')} - FOMC Minutes - Past")
+        today=datetime.now(timezone.utc).date()
+        ct1,ct2,ct3=st.tabs(["Past","Today","Upcoming"])
+        with ct1: st.write(f"- {(today-timedelta(days=3)).strftime('%b %d')} - US CPI - Past")
         with ct2:
-            st.write(f"- {today.strftime('%b %d')} - Today: See live events")
-            st.link_button("Open Live Calendar ->", "https://www.investing.com/economic-calendar/", use_container_width=True)
-        with ct3:
-            st.write(f"- {(today + timedelta(days=1)).strftime('%b %d')} - US PPI - Upcoming")
-            st.write(f"- {(today + timedelta(days=2)).strftime('%b %d')} - FOMC Decision - Upcoming")
-            st.write(f"- {(today + timedelta(days=4)).strftime('%b %d')} - US NFP - Upcoming")
-        c1, c2 = st.columns(2)
-        with c1:
-            st.link_button("Investing.com Calendar", "https://www.investing.com/economic-calendar/", use_container_width=True)
-        with c2:
-            st.link_button("ForexFactory Calendar", "https://www.forexfactory.com/calendar", use_container_width=True)
+            st.write(f"- {today.strftime('%b %d')} - Today live events")
+            st.link_button("Open Live Calendar ->","https://www.investing.com/economic-calendar/",use_container_width=True)
+        with ct3: st.write(f"- {(today+timedelta(days=2)).strftime('%b %d')} - FOMC Decision - Upcoming")
+        c1,c2=st.columns(2)
+        with c1: st.link_button("Investing.com Calendar","https://www.investing.com/economic-calendar/",use_container_width=True)
+        with c2: st.link_button("ForexFactory Calendar","https://www.forexfactory.com/calendar",use_container_width=True)
 
-# --- OVERVIEW ---
+# ============ OVERVIEW - AUTO 60s ============
 elif view == "Overview":
     st.markdown("## Overview")
-    st.metric("BTC/USDT", f"${price:,.2f}", f"{change:+.2f}%")
-    st.caption(f"Live Binance Time: {live_time}")
-
-    st.markdown("### Today's Concerns - Auto-Generated")
-    try:
-        fng = requests.get("https://api.alternative.me/fng/?limit=1", timeout=10).json()["data"][0]
-        fng_val = int(fng["value"])
-        fng_txt = fng["value_classification"]
-    except:
-        fng_val = 50
-        fng_txt = "Neutral"
-    w_range = (price - df_w["low"].min()) / (df_w["high"].max() - df_w["low"].min() + 1) * 100
-    if fng_val < 25:
-        concern1 = f"Extreme Fear ({fng_val}) - Market panicking. Fear often marks bottoms, not tops."
-    elif fng_val > 75:
-        concern1 = f"Extreme Greed ({fng_val}) - Market euphoric. Greed often marks tops."
-    else:
-        concern1 = f"Sentiment Neutral ({fng_val} - {fng_txt}) - No extreme. Price can go either way."
-    if w_range < 20:
-        concern2 = f"Price near Weekly Low (${df_w['low'].min():,.0f}) - {w_range:.0f}% up from low. Watch for liquidity grab + reversal."
-    elif w_range > 80:
-        concern2 = f"Price near Weekly High (${df_w['high'].max():,.0f}) - {w_range:.0f}% up. Watch for stop hunt above high."
-    else:
-        concern2 = f"Price mid-range ({w_range:.0f}% between Weekly Low/High) - No edge. Wait for price to reach edge."
-    if change < -3:
-        concern3 = f"Sharp Drop {change:.2f}% in 24h - Volatility high. Wait for 4H close."
-    elif change > 3:
-        concern3 = f"Sharp Rise +{change:.2f}% in 24h - Momentum strong. Don't chase, wait for pullback to FVG."
-    else:
-        concern3 = f"Calm Day {change:+.2f}% - Range day. Best to wait for FTA touch."
-    st.write(f"1. {concern1}")
-    st.write(f"2. {concern2}")
-    st.write(f"3. {concern3}")
+    @st.fragment(run_every=60)
+    def overview_live():
+        ticker = get_json("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT")
+        df_w = get_btc("1w",50)
+        if not ticker or df_w.empty:
+            st.warning("Binance busy..."); return
+        price, change = float(ticker["lastPrice"]), float(ticker["priceChangePercent"])
+        st.caption(f"Auto-updated: {get_server_time()} - next in 60s - you stay on this page")
+        st.metric("BTC/USDT", f"${price:,.2f}", f"{change:+.2f}%")
+        st.markdown("### Today's Concerns")
+        try:
+            fng=requests.get("https://api.alternative.me/fng/?limit=1",timeout=10).json()["data"][0]
+            fng_val,fng_txt=int(fng["value"]),fng["value_classification"]
+        except: fng_val,fng_txt=50,"Neutral"
+        w_range=(price-df_w["low"].min())/(df_w["high"].max()-df_w["low"].min()+1)*100
+        st.write(f"1. Sentiment {fng_val} - {fng_txt}")
+        st.write(f"2. Price {w_range:.0f}% between Weekly Low ${df_w['low'].min():,.0f} and High ${df_w['high'].max():,.0f}")
+        st.write(f"3. 24h Change {change:+.2f}%")
+        st.markdown("### Other Data")
+        for sym,name in [("ETHUSDT","ETH"),("SOLUSDT","SOL")]:
+            t=get_json(f"https://data-api.binance.vision/api/v3/ticker/24hr?symbol={sym}")
+            if t: st.write(f"- {name}: ${float(t['lastPrice']):,.2f} ({float(t['priceChangePercent']):+.2f}%)")
+    overview_live()
 
     st.markdown("### Insights - Different Views")
-    p1, p2 = st.columns(2)
+    p1,p2=st.columns(2)
     with p1:
-        st.markdown("**Glassnode - On-Chain**")
-        st.caption("Are long-term holders selling?")
-        st.link_button("Glassnode Insights ->", "https://insights.glassnode.com/", use_container_width=True)
-        st.markdown("**CryptoQuant - Exchange Flows**")
-        st.caption("Are whales moving BTC to exchanges?")
-        st.link_button("CryptoQuant ->", "https://cryptoquant.com/", use_container_width=True)
+        st.link_button("Glassnode Insights ->","https://insights.glassnode.com/",use_container_width=True)
+        st.link_button("CryptoQuant ->","https://cryptoquant.com/",use_container_width=True)
     with p2:
-        st.markdown("**CoinGlass - Liquidations**")
-        st.caption("Where are longs/shorts getting liquidated?")
-        st.link_button("CoinGlass ->", "https://www.coinglass.com/", use_container_width=True)
-        st.markdown("**TradingView - Traders Ideas**")
-        st.caption("What are other traders seeing on BTC?")
-        st.link_button("TradingView BTC Ideas ->", "https://www.tradingview.com/symbols/BTCUSDT/ideas/", use_container_width=True)
-
-    st.markdown("### Other Data - Tap to Access")
-    for sym, name in [("ETHUSDT", "ETH"), ("SOLUSDT", "SOL")]:
-        t = get_json(f"https://data-api.binance.vision/api/v3/ticker/24hr?symbol={sym}")
-        if t:
-            st.write(f"- {name}: ${float(t['lastPrice']):,.2f} ({float(t['priceChangePercent']):+.2f}%)")
-    o1, o2, o3 = st.columns(3)
-    with o1:
-        st.link_button("BTC Dominance", "https://www.tradingview.com/symbols/CRYPTOCAP-BTC.D/", use_container_width=True)
-    with o2:
-        st.link_button("Fear & Greed", "https://alternative.me/crypto/fear-and-greed-index/", use_container_width=True)
-    with o3:
-        st.link_button("Funding Rate", "https://www.binance.com/en/futures/BTCUSDT", use_container_width=True)
+        st.link_button("CoinGlass Liquidations ->","https://www.coinglass.com/",use_container_width=True)
+        st.link_button("TradingView BTC Ideas ->","https://www.tradingview.com/symbols/BTCUSDT/ideas/",use_container_width=True)
