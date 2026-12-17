@@ -17,7 +17,25 @@ def get_server_time():
         return datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
 
 # Auto-refresh with JS - Works even if st_autorefresh fails
-st.markdown('<meta http-equiv="refresh" content="60">', unsafe_allow_html=True)
+# TRY Plotly - ONLY line color, NO fillcolor - This never crashes
+chart_ok = False
+try:
+    import plotly.graph_objects as go
+    x_vals = df["time"].dt.strftime("%Y-%m-%d %H:%M")
+    fig = go.Figure(data=[go.Candlestick(
+        x=x_vals, open=df["open"], high=df["high"], low=df["low"], close=df["close"],
+        increasing_line_color="#0ECB81", decreasing_line_color="#F6465D",
+        whiskerwidth=0.8
+    )])
+    fig.add_shape(type="line", x0=0, x1=1, xref="paper", y0=fta_res, y1=fta_res, line=dict(color="#F6465D", dash="dot"))
+    fig.add_shape(type="line", x0=0, x1=1, xref="paper", y0=fta_sup, y1=fta_sup, line=dict(color="#0ECB81", dash="dot"))
+    fig.update_layout(template="plotly_dark", height=480, margin=dict(l=0,r=0,t=10,b=0), xaxis_rangeslider_visible=False, paper_bgcolor="#0B0E11", plot_bgcolor="#0B0E11", showlegend=False)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    chart_ok = True
+except Exception as e:
+    st.caption(f"Plotly error: {e}")
+if not chart_ok:
+    st.line_chart(df.set_index("time")[["close"]], height=400)
 
 def get_json(url, headers=None):
     try: return requests.get(url, headers=headers, timeout=10).json()
